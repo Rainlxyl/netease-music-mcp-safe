@@ -11,9 +11,7 @@ import sqlite3
 import sys
 import tempfile
 
-from railway_entry import DATABASE_PATH, MAX_DATABASE_BYTES, check_database
-
-NOTES_DESTINATION = Path("/data/music-production.sqlite3")
+from railway_entry import DATABASE_PATH, MAX_DATABASE_BYTES, NOTES_DESTINATION, check_database
 
 
 def select_destination(args, env):

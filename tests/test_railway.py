@@ -24,6 +24,25 @@ class RailwayTests(unittest.TestCase):
         env = entry.configure({"PORT": "9123"}, mounted=lambda _: True)
         self.assertEqual(env["MCP_PORT"], "9123")
         self.assertEqual(env["MCP_HOST"], "0.0.0.0")
+
+    def test_real_runtime_requires_opt_in_and_uses_separate_restored_database(self):
+        real = {"MUSIC_RAILWAY_REAL_RUNTIME": "1", "MCP_PUBLIC_URL": "https://fixture.up.railway.app",
+                "MCP_ACCESS_TOKEN": "t" * 32, "MCP_OAUTH_PASSWORD": "p" * 32}
+        env = dict(real)
+        self.assertFalse(entry.configure_runtime(env, mounted=lambda _: True))
+        self.assertEqual(env["MCP_STORAGE_PATH"], "/data/music-production.sqlite3")
+        self.assertEqual(env["MCP_READ_ONLY"], "true")
+        for change in ({"MUSIC_RAILWAY_SYNTHETIC_MODE": "1"},
+                       {"MUSIC_RAILWAY_IMPORT_MODE": "1"},
+                       {"NETEASE_COOKIE": "synthetic-fixture"},
+                       {"MCP_OAUTH_PASSWORD": real["MCP_ACCESS_TOKEN"]},
+                       {"MCP_PUBLIC_URL": "https://fixture.up.railway.app/fake"},
+                       {"MCP_STORAGE_PATH": "/data/netease-music-mcp.sqlite3"}):
+            with self.subTest(change=list(change)), self.assertRaises(ValueError):
+                entry.configure_runtime({**real, **change}, mounted=lambda _: True)
+        synthetic = {"MUSIC_RAILWAY_SYNTHETIC_MODE": "1"}
+        self.assertTrue(entry.configure_runtime(synthetic, mounted=lambda _: True))
+        self.assertEqual(synthetic["MCP_STORAGE_PATH"], "/data/netease-music-mcp.sqlite3")
         self.assertEqual(env["MCP_READ_ONLY"], "true")
 
     def test_unsafe_configuration_refused(self):
