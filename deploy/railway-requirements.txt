@@ -1,0 +1,6 @@
+# Proposed migration pins, not claimed to match the historical installed set.
+# Release metadata verified; Linux wheel closure/hashes and security review pending.
+Pillow==11.3.0
+pycryptodome==3.23.0
+qrcode==8.2
+tzdata==2025.2

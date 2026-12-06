@@ -1,0 +1,10 @@
+**
+!Dockerfile
+!server.py
+!persistence.py
+!netease_session.py
+!image_safety.py
+!LICENSE
+!deploy/
+!deploy/railway_entry.py
+!deploy/railway-requirements.txt
