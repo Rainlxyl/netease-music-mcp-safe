@@ -1,6 +1,6 @@
-# Proposed migration pins, not claimed to match the historical installed set.
-# Release metadata verified; Linux wheel closure/hashes and security review pending.
-Pillow==11.3.0
-pycryptodome==3.23.0
-qrcode==8.2
-tzdata==2025.2
+# PyPI wheel SHA-256 lock for normal CPython 3.13 on Linux x86-64.
+# Windows local tests use the separately verified Windows wheels.
+Pillow==13.0.0 --hash=sha256:5f56499c1a74d2b862beb0c33b8016f99d095858455df9d21583bbbc1c15b582
+pycryptodome==3.24.1 --hash=sha256:93619c3117a8f14ea1267b427e465d152a66c89c3d3c643262070c05b2855aae
+qrcode==8.2 --hash=sha256:16e64e0716c14960108e85d853062c9e8bba5ca8252c0b4d0231b9df4060ff4f
+tzdata==2026.6 --hash=sha256:0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec

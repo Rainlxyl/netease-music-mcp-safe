@@ -8,8 +8,8 @@ Runtime source baseline: `39c995e89498f3044fb964f89f275ecf6b46b0b7`.
 Use this repository as the build root; Dockerfile copies exactly four runtime
 modules, license, pinned candidate requirements and the entrypoint. Do not upload
 any encrypted backup, `.env`, local session, screenshot or wrapper workspace.
-Target CPython 3.13.18/Linux amd64. Base digest, wheel hashes, Linux installation
-and dependency/security checks are pending; pins alone are not a verified build.
+Target CPython 3.13.18/Linux amd64. The official image index and PyPI wheel
+hashes are pinned. Linux installation and execution are pending.
 
 Mount one persistent volume at `/data`, one replica, fixed port 8080, health `/health`.
 `PORT` is mapped to `MCP_PORT`, public listen address is `0.0.0.0`.
@@ -28,7 +28,7 @@ validates token/OAuth/timezone. `/health` is liveness, not full business readine
 - NETEASE_COOKIE is optional fallback, not a requirement to expose a cookie.
   Prefer privately verifying/restoring the persisted session, or fresh user QR login.
 
-## Synthetic verification (pending an approved interpreter/dependency environment)
+## Synthetic verification
 
 Set TEMP/TMP to a new task directory on D before running:
 `python -B -m unittest discover -s tests -v`.
@@ -37,6 +37,30 @@ it covers mount/port/write-mode refusal, schema guard, consistent copy and reope
 Do not describe this as an actual container restart or restored real account.
 Existing application tests mock provider responses; review network behavior before
 running. Production calls are outside the synthetic phase.
+
+## Isolated Railway import and verification
+
+Use a single new service and one `/data` volume. First deploy with a temporary
+start command such as `sleep 900` and `MUSIC_RAILWAY_IMPORT_MODE=1`, no public
+domain or application health check at this phase. Confirm the targeted deployment
+is the idle import container and mount is present. If a trial import fails, inspect
+fixed-path metadata before retrying. CLI SSH needs verified account access and
+noninteractive binary stdin, which must be tested with synthetic bytes.
+
+Generate the database with `railway_fixture.fixture_snapshot` using a D-drive
+temporary directory. Compute its byte count and SHA-256 locally. Pipe bytes from
+a subprocess API to the pinned instance via `railway ssh -- python -B
+/app/deploy/railway_import.py <bytes> <sha256>`. The importer validates in memory,
+stages privately on the target volume, checks disk readback and publishes without
+overwriting. Quit if the mount cannot support the atomic operation.
+
+After valid import, unset import mode and restore the Dockerfile start command.
+Set `MUSIC_RAILWAY_SYNTHETIC_MODE=1` and supply only dedicated test authentication.
+The entrypoint requires the mounted fixture and blocks outbound provider sockets.
+MCP `search_song` reads the synthetic track from the mounted database. Verify
+health, unauthenticated rejection, authenticated search and OAuth, then restart
+and verify the same track. Confirm an actual sleep interval before claiming cold
+wake acceptance. This phase is limited to synthetic input and one service.
 
 ## Real restore and rollback (separate approval)
 
@@ -48,7 +72,9 @@ running. Production calls are outside the synthetic phase.
    application. Transfer over verified authenticated Railway transport; SQLite
    input must pass full integrity/schema checks before publishing to the empty
    target. No application writes during import, no old WAL/SHM, no overwrites.
-   Receiver implementation/transport tests are pending, not implied by this guide.
+   Receiver code is included. Railway transport, volume and real data acceptance
+   remain separate checks. A subsequent reviewed deployment change is required to
+   replace the synthetic provider guard with approved real connectivity.
 4. Start this entrypoint only after import. Confirm login-session status without
    printing cookie material, MCP initialize/list tools, authentication rejection,
    OAuth browser flow, one read-only playlist operation, container restart and

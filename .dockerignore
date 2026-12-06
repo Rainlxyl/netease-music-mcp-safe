@@ -7,4 +7,6 @@
 !LICENSE
 !deploy/
 !deploy/railway_entry.py
+!deploy/railway_import.py
+!deploy/railway_fixture.py
 !deploy/railway-requirements.txt

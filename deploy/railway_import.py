@@ -1,0 +1,74 @@
+"""Import one authenticated logical SQLite snapshot over binary stdin."""
+from contextlib import closing
+import hashlib
+import hmac
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import sys
+import tempfile
+
+from railway_entry import DATABASE_PATH, MAX_DATABASE_BYTES, check_database
+
+
+def restore(stream, destination, expected_bytes, expected_sha256):
+    if not 100 <= expected_bytes <= MAX_DATABASE_BYTES or not re.fullmatch(r"[0-9a-f]{64}", expected_sha256):
+        raise ValueError("INVALID_EXPECTED_METADATA")
+    # Existing databases (even broken symlinks) and journal companions all block import.
+    if any(os.path.lexists(str(destination) + suffix) for suffix in ("", "-wal", "-shm", "-journal")):
+        raise ValueError("DESTINATION_OCCUPIED")
+    data = stream.read(expected_bytes + 1)
+    if len(data) != expected_bytes or not hmac.compare_digest(hashlib.sha256(data).hexdigest(), expected_sha256):
+        raise ValueError("INPUT_LENGTH_OR_HASH_MISMATCH")
+    if not data.startswith(b"SQLite format 3\0") or data[18:20] not in (b"\x01\x01", b"\x02\x02"):
+        raise ValueError("INVALID_SQLITE_HEADER")
+    # Accepted backup format is a logical SQLite snapshot, not a live DB/WAL pair.
+    # Match the original backup verifier's normalization for deserialize.
+    database = data[:18] + b"\x01\x01" + data[20:]
+    try:
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.deserialize(database)
+            check_database(db, full=True)
+    except sqlite3.Error:
+        raise ValueError("DATABASE_CHECK_FAILED") from None
+
+    # Private staging on the approved destination volume. A hard link publishes
+    # the verified inode atomically and fails if another importer won the race.
+    temp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=destination.parent, prefix=".music-import-", delete=False) as temp:
+            temp_path = Path(temp.name)
+            temp.write(database)
+            temp.flush()
+            os.fsync(temp.fileno())
+        with temp_path.open("rb") as saved:
+            if not hmac.compare_digest(hashlib.file_digest(saved, "sha256").digest(), hashlib.sha256(database).digest()):
+                raise ValueError("DESTINATION_READBACK_MISMATCH")
+        os.link(temp_path, destination)
+    except FileExistsError:
+        raise ValueError("DESTINATION_OCCUPIED") from None
+    finally:
+        if temp_path is not None:
+            temp_path.unlink(missing_ok=True)
+    return {"status": "PASS_IMPORT_INTEGRITY", "bytes": len(database)}
+
+
+def main():
+    if not sys.stdin.isatty() and os.environ.get("MUSIC_RAILWAY_IMPORT_MODE") == "1" and os.path.ismount("/data"):
+        args = sys.argv[1:]
+        if len(args) == 2 and re.fullmatch(r"[0-9]{1,8}", args[0]):
+            try:
+                receipt = restore(sys.stdin.buffer, DATABASE_PATH, int(args[0]), args[1])
+            except ValueError as error:
+                raise SystemExit(str(error)) from None
+            except (OSError, AttributeError):
+                raise SystemExit("IMPORT_IO_OR_SQLITE_UNAVAILABLE_CHECK_TARGET_BEFORE_RETRY") from None
+            print(json.dumps(receipt))
+            return
+    raise SystemExit("IMPORT_REQUIRES_MOUNT_EXPLICIT_MODE_AND_BINARY_STDIN")
+
+
+if __name__ == "__main__":
+    main()

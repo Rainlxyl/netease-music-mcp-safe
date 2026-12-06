@@ -4949,6 +4949,8 @@ class MCPHandler(http.server.BaseHTTPRequestHandler):
 
     def log_message(self, format_string: str, *args: Any) -> None:
         message = format_string % args
+        # OAuth state and registration identifiers travel in the request query.
+        message = re.sub(r"(\s/[^\s?]*)\?[^\s]*", r"\1?[REDACTED]", message)
         message = re.sub(
             r"/netease/login/[A-Za-z0-9_-]{16,100}",
             "/netease/login/[REDACTED]",
