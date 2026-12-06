@@ -72,7 +72,8 @@ class NotesDerivationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             destination = Path(directory) / "notes.sqlite3"
             digest = hashlib.sha256(derived).hexdigest()
-            restore(io.BytesIO(derived), destination, len(derived), digest)
+            receipt = restore(io.BytesIO(derived), destination, len(derived), digest, include_digest=True)
+            self.assertEqual(receipt, {"status": "PASS_IMPORT_INTEGRITY", "bytes": len(derived), "sha256": digest})
             with closing(sqlite3.connect(destination)) as readback:
                 self.assertEqual(readback.execute("SELECT note_id,content FROM interaction_notes").fetchall(), [("keep", "selected")])
                 for table in ("netease_session", "previews", "operations"):

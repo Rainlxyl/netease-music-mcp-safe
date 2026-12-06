@@ -24,7 +24,7 @@ def select_destination(args, env):
     return DATABASE_PATH, args
 
 
-def restore(stream, destination, expected_bytes, expected_sha256):
+def restore(stream, destination, expected_bytes, expected_sha256, *, include_digest=False):
     if not 100 <= expected_bytes <= MAX_DATABASE_BYTES or not re.fullmatch(r"[0-9a-f]{64}", expected_sha256):
         raise ValueError("INVALID_EXPECTED_METADATA")
     # Existing databases (even broken symlinks) and journal companions all block import.
@@ -55,15 +55,21 @@ def restore(stream, destination, expected_bytes, expected_sha256):
             temp.flush()
             os.fsync(temp.fileno())
         with temp_path.open("rb") as saved:
-            if not hmac.compare_digest(hashlib.file_digest(saved, "sha256").digest(), hashlib.sha256(database).digest()):
-                raise ValueError("DESTINATION_READBACK_MISMATCH")
+            disk_hash = hashlib.file_digest(saved, "sha256").hexdigest()
+        if not hmac.compare_digest(disk_hash, hashlib.sha256(database).hexdigest()):
+            raise ValueError("DESTINATION_READBACK_MISMATCH")
+        if include_digest and not hmac.compare_digest(disk_hash, expected_sha256):
+            raise ValueError("NOTES_REQUIRE_CANONICAL_BINARY")
         os.link(temp_path, destination)
     except FileExistsError:
         raise ValueError("DESTINATION_OCCUPIED") from None
     finally:
         if temp_path is not None:
             temp_path.unlink(missing_ok=True)
-    return {"status": "PASS_IMPORT_INTEGRITY", "bytes": len(database)}
+    receipt = {"status": "PASS_IMPORT_INTEGRITY", "bytes": len(database)}
+    if include_digest:
+        receipt["sha256"] = disk_hash
+    return receipt
 
 
 def main():
@@ -76,7 +82,8 @@ def main():
             data = fixture_snapshot(tempfile.gettempdir())
             receipt = restore(io.BytesIO(data), DATABASE_PATH, len(data), hashlib.sha256(data).hexdigest())
         elif len(args) == 2 and re.fullmatch(r"[0-9]{1,8}", args[0]) and not sys.stdin.isatty():
-            receipt = restore(sys.stdin.buffer, destination, int(args[0]), args[1])
+            receipt = restore(sys.stdin.buffer, destination, int(args[0]), args[1],
+                              include_digest=(destination == NOTES_DESTINATION))
         else:
             raise ValueError("IMPORT_REQUIRES_BINARY_STDIN_OR_SYNTHETIC_FIXTURE")
     except ValueError as error:
