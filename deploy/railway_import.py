@@ -2,6 +2,7 @@
 from contextlib import closing
 import hashlib
 import hmac
+import io
 import json
 import os
 from pathlib import Path
@@ -56,18 +57,23 @@ def restore(stream, destination, expected_bytes, expected_sha256):
 
 
 def main():
-    if not sys.stdin.isatty() and os.environ.get("MUSIC_RAILWAY_IMPORT_MODE") == "1" and os.path.ismount("/data"):
-        args = sys.argv[1:]
-        if len(args) == 2 and re.fullmatch(r"[0-9]{1,8}", args[0]):
-            try:
-                receipt = restore(sys.stdin.buffer, DATABASE_PATH, int(args[0]), args[1])
-            except ValueError as error:
-                raise SystemExit(str(error)) from None
-            except (OSError, AttributeError):
-                raise SystemExit("IMPORT_IO_OR_SQLITE_UNAVAILABLE_CHECK_TARGET_BEFORE_RETRY") from None
-            print(json.dumps(receipt))
-            return
-    raise SystemExit("IMPORT_REQUIRES_MOUNT_EXPLICIT_MODE_AND_BINARY_STDIN")
+    if os.environ.get("MUSIC_RAILWAY_IMPORT_MODE") != "1" or not os.path.ismount("/data"):
+        raise SystemExit("IMPORT_REQUIRES_MOUNT_AND_EXPLICIT_MODE")
+    args = sys.argv[1:]
+    try:
+        if args == ["--seed-synthetic"] and os.environ.get("MUSIC_RAILWAY_SYNTHETIC_MODE") == "1":
+            from railway_fixture import fixture_snapshot
+            data = fixture_snapshot(tempfile.gettempdir())
+            receipt = restore(io.BytesIO(data), DATABASE_PATH, len(data), hashlib.sha256(data).hexdigest())
+        elif len(args) == 2 and re.fullmatch(r"[0-9]{1,8}", args[0]) and not sys.stdin.isatty():
+            receipt = restore(sys.stdin.buffer, DATABASE_PATH, int(args[0]), args[1])
+        else:
+            raise ValueError("IMPORT_REQUIRES_BINARY_STDIN_OR_SYNTHETIC_FIXTURE")
+    except ValueError as error:
+        raise SystemExit(str(error)) from None
+    except (OSError, sqlite3.Error, AttributeError):
+        raise SystemExit("IMPORT_IO_OR_SQLITE_UNAVAILABLE_CHECK_TARGET_BEFORE_RETRY") from None
+    print(json.dumps(receipt), flush=True)
 
 
 if __name__ == "__main__":

@@ -41,13 +41,14 @@ running. Production calls are outside the synthetic phase.
 ## Isolated Railway import and verification
 
 Use a single new service and one `/data` volume. First deploy with a temporary
-start command such as `sleep 900` and `MUSIC_RAILWAY_IMPORT_MODE=1`, no public
-domain or application health check at this phase. Confirm the targeted deployment
-is the idle import container and mount is present. If a trial import fails, inspect
-fixed-path metadata before retrying. CLI SSH needs verified account access and
-noninteractive binary stdin, which must be tested with synthetic bytes.
+start command `sh -c 'python -B /app/deploy/railway_import.py --seed-synthetic && exec sleep 900'`
+and both `MUSIC_RAILWAY_IMPORT_MODE=1` and `MUSIC_RAILWAY_SYNTHETIC_MODE=1`.
+Set no public domain or application health check at this phase. This generates
+the artificial fixture inside the import container and runs the same receiver
+used for binary input. Confirm the `PASS_IMPORT_INTEGRITY` receipt before starting
+the application. If the import fails, inspect the fixed target before retrying.
 
-Generate the database with `railway_fixture.fixture_snapshot` using a D-drive
+For the separate authenticated transfer check, generate the database with `railway_fixture.fixture_snapshot` using a D-drive
 temporary directory. Compute its byte count and SHA-256 locally. Pipe bytes from
 a subprocess API to the pinned instance via `railway ssh -- python -B
 /app/deploy/railway_import.py <bytes> <sha256>`. The importer validates in memory,
