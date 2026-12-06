@@ -13,6 +13,18 @@ import tempfile
 
 from railway_entry import DATABASE_PATH, MAX_DATABASE_BYTES, check_database
 
+NOTES_DESTINATION = Path("/data/music-production.sqlite3")
+
+
+def select_destination(args, env):
+    if args[:1] == ["--notes-only"]:
+        if env.get("MUSIC_RAILWAY_REAL_RESTORE_MODE") != "1" or env.get("MUSIC_RAILWAY_SYNTHETIC_MODE") == "1":
+            raise ValueError("NOTES_RESTORE_MODE_REQUIRED")
+        return NOTES_DESTINATION, args[1:]
+    if env.get("MUSIC_RAILWAY_REAL_RESTORE_MODE") == "1":
+        raise ValueError("EXPLICIT_NOTES_TARGET_REQUIRED")
+    return DATABASE_PATH, args
+
 
 def restore(stream, destination, expected_bytes, expected_sha256):
     if not 100 <= expected_bytes <= MAX_DATABASE_BYTES or not re.fullmatch(r"[0-9a-f]{64}", expected_sha256):
@@ -59,14 +71,14 @@ def restore(stream, destination, expected_bytes, expected_sha256):
 def main():
     if os.environ.get("MUSIC_RAILWAY_IMPORT_MODE") != "1" or not os.path.ismount("/data"):
         raise SystemExit("IMPORT_REQUIRES_MOUNT_AND_EXPLICIT_MODE")
-    args = sys.argv[1:]
     try:
+        destination, args = select_destination(sys.argv[1:], os.environ)
         if args == ["--seed-synthetic"] and os.environ.get("MUSIC_RAILWAY_SYNTHETIC_MODE") == "1":
             from railway_fixture import fixture_snapshot
             data = fixture_snapshot(tempfile.gettempdir())
             receipt = restore(io.BytesIO(data), DATABASE_PATH, len(data), hashlib.sha256(data).hexdigest())
         elif len(args) == 2 and re.fullmatch(r"[0-9]{1,8}", args[0]) and not sys.stdin.isatty():
-            receipt = restore(sys.stdin.buffer, DATABASE_PATH, int(args[0]), args[1])
+            receipt = restore(sys.stdin.buffer, destination, int(args[0]), args[1])
         else:
             raise ValueError("IMPORT_REQUIRES_BINARY_STDIN_OR_SYNTHETIC_FIXTURE")
     except ValueError as error:
