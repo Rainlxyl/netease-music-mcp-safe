@@ -5,6 +5,6 @@ WORKDIR /app
 COPY deploy/railway-requirements.txt ./requirements.txt
 RUN python -m pip install --no-cache-dir --only-binary=:all: --require-hashes -r requirements.txt && python -m pip check
 COPY server.py persistence.py netease_session.py image_safety.py LICENSE ./
-COPY deploy/railway_entry.py deploy/railway_import.py deploy/railway_fixture.py ./deploy/
+COPY deploy/railway_entry.py deploy/railway_import.py deploy/railway_initialize.py deploy/railway_fixture.py ./deploy/
 EXPOSE 8080
 CMD ["python", "-B", "deploy/railway_entry.py"]
