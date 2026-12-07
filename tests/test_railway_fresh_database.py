@@ -82,8 +82,9 @@ class FreshDatabaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "EXPLICIT_REAL_INITIALIZATION_REQUIRED"):
             configure(env, mounted=mounted, initializing=True)
         self.assertFalse(configure(initialize, mounted=mounted, initializing=True))
-        with self.assertRaisesRegex(ValueError, "REMOVE_INITIALIZATION_FLAG_BEFORE_RUNTIME"):
+        with self.assertRaisesRegex(ValueError, "DISABLE_INITIALIZATION_FLAG_BEFORE_RUNTIME"):
             configure(initialize, mounted=mounted)
+        self.assertFalse(configure({**env, entry.BOOTSTRAP_FLAG: "0"}, mounted=mounted))
         with self.assertRaisesRegex(ValueError, "EXPLICIT_REAL_INITIALIZATION_REQUIRED"):
             configure({"MUSIC_RAILWAY_SYNTHETIC_MODE": "1", entry.BOOTSTRAP_FLAG: "1"},
                       mounted=mounted, initializing=True)

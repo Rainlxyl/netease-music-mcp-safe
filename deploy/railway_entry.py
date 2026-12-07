@@ -42,8 +42,8 @@ def configure_runtime(env, *, mounted=os.path.ismount, initializing=False):
     if initializing:
         if not real or env.get(BOOTSTRAP_FLAG) != "1":
             raise ValueError("EXPLICIT_REAL_INITIALIZATION_REQUIRED")
-    elif BOOTSTRAP_FLAG in env:
-        raise ValueError("REMOVE_INITIALIZATION_FLAG_BEFORE_RUNTIME")
+    elif env.get(BOOTSTRAP_FLAG, "0") != "0":
+        raise ValueError("DISABLE_INITIALIZATION_FLAG_BEFORE_RUNTIME")
     if env.get("NETEASE_COOKIE"):
         raise ValueError("ENVIRONMENT_COOKIE_REJECTED")
     if real:
