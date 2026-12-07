@@ -4343,18 +4343,27 @@ def _verify_claims(token: str, expected_type: str) -> dict[str, Any] | None:
         return None
 
 
-def _valid_redirect_uri(uri: str) -> bool:
-    if len(uri) > 2048:
-        return False
+def _oauth_form_action_source(uri: str) -> str | None:
+    """Render a single CSP URL source, without OAuth query parameters."""
+    if len(uri) > 2048 or re.search(r"[\s\\\x00-\x1f\x7f]", uri):
+        return None
     try:
         parsed = urllib.parse.urlsplit(uri)
+        _ = parsed.port
     except ValueError:
-        return False
-    if parsed.fragment or not parsed.hostname:
-        return False
-    if parsed.scheme == "https":
-        return True
-    return parsed.scheme == "http" and parsed.hostname in {"127.0.0.1", "localhost", "::1"}
+        return None
+    if parsed.fragment or not parsed.hostname or parsed.username is not None:
+        return None
+    if parsed.scheme != "https" and not (
+        parsed.scheme == "http" and parsed.hostname in {"127.0.0.1", "localhost", "::1"}
+    ):
+        return None
+    source = f"{parsed.scheme}://{parsed.netloc}{parsed.path or '/'}"
+    return source if source.isascii() and not re.search(r"[;,*'\"]", source) else None
+
+
+def _valid_redirect_uri(uri: str) -> bool:
+    return _oauth_form_action_source(uri) is not None
 
 
 def register_oauth_client(payload: dict[str, Any]) -> dict[str, Any]:
@@ -4391,7 +4400,7 @@ def validate_authorization_request(params: dict[str, str]) -> tuple[dict[str, An
     if client is None:
         raise ValueError("invalid client_id")
     redirect_uri = params.get("redirect_uri", "")
-    if redirect_uri not in client.get("redirect_uris", []):
+    if redirect_uri not in client.get("redirect_uris", []) or not _valid_redirect_uri(redirect_uri):
         raise ValueError("redirect_uri is not registered")
     if params.get("response_type") != "code":
         raise ValueError("response_type must be code")
@@ -4619,11 +4628,22 @@ class MCPHandler(http.server.BaseHTTPRequestHandler):
         return False
 
     def _authorization_page(self, params: dict[str, str], error: str = "") -> None:
+        disabled_policy = "default-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
         try:
             validate_authorization_request(params)
         except ValueError as exc:
-            self._html("<h1>Invalid authorization request</h1><p>" + html.escape(str(exc)) + "</p>", 400)
+            self._html("<h1>Invalid authorization request</h1><p>" + html.escape(str(exc)) + "</p>",
+                       400, content_security_policy=disabled_policy)
             return
+        action = PUBLIC_URL + "/authorize"
+        sources = (_oauth_form_action_source(action), _oauth_form_action_source(params["redirect_uri"]))
+        if None in sources:
+            self._html("<h1>Authorization target unavailable</h1>", 400,
+                       content_security_policy=disabled_policy)
+            return
+        policy = ("default-src 'none'; style-src 'unsafe-inline'; "
+                  + "form-action " + " ".join(dict.fromkeys(sources))
+                  + "; base-uri 'none'; frame-ancestors 'none'")
         requested_scopes = set(params.get("scope", "netease.read").split())
         write_requested = "netease.write" in requested_scopes
         hidden = "".join(
@@ -4660,11 +4680,12 @@ class MCPHandler(http.server.BaseHTTPRequestHandler):
             "<h1>Rain Music Room</h1>"
             "<p>" + access_text + "</p>"
             + error_html
-            + '<form method="post" action="/authorize">'
+            + f'<form method="post" action="{html.escape(action, quote=True)}">'
             + hidden
             + write_confirmation
             + '<label>Private login password <input type="password" name="password" required autocomplete="current-password"></label>'
-            + '<button type="submit">Authorize once</button></form></body></html>'
+            + '<button type="submit">Authorize once</button></form></body></html>',
+            content_security_policy=policy,
         )
 
     def do_OPTIONS(self) -> None:
@@ -4949,6 +4970,8 @@ class MCPHandler(http.server.BaseHTTPRequestHandler):
 
     def log_message(self, format_string: str, *args: Any) -> None:
         message = format_string % args
+        # OAuth state and registration identifiers travel in the request query.
+        message = re.sub(r"(\s/[^\s?]*)\?[^\s]*", r"\1?[REDACTED]", message)
         message = re.sub(
             r"/netease/login/[A-Za-z0-9_-]{16,100}",
             "/netease/login/[REDACTED]",

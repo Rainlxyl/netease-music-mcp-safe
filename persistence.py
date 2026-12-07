@@ -82,111 +82,116 @@ class PersistentStore:
                 return
             with self._connect() as connection:
                 connection.execute("PRAGMA journal_mode=WAL")
-                connection.executescript(
-                    """
-                    CREATE TABLE IF NOT EXISTS previews (
-                        token_hash TEXT PRIMARY KEY,
-                        user_id TEXT NOT NULL,
-                        operation TEXT NOT NULL,
-                        arguments_json TEXT NOT NULL,
-                        sanitized_arguments_json TEXT NOT NULL,
-                        target_json TEXT,
-                        before_json TEXT,
-                        expected_after_json TEXT,
-                        state_hash TEXT NOT NULL,
-                        risk_level TEXT NOT NULL,
-                        reversible INTEGER NOT NULL,
-                        artifact BLOB,
-                        artifact_meta_json TEXT,
-                        created_at TEXT NOT NULL,
-                        expires_at REAL NOT NULL,
-                        status TEXT NOT NULL,
-                        operation_id TEXT,
-                        result_json TEXT
-                    );
-                    CREATE INDEX IF NOT EXISTS previews_expiry_idx
-                        ON previews(expires_at, status);
-
-                    CREATE TABLE IF NOT EXISTS operations (
-                        operation_id TEXT PRIMARY KEY,
-                        user_id TEXT NOT NULL,
-                        operation TEXT NOT NULL,
-                        sanitized_arguments_json TEXT NOT NULL,
-                        target_json TEXT,
-                        created_at TEXT NOT NULL,
-                        completed_at TEXT,
-                        status TEXT NOT NULL,
-                        before_json TEXT,
-                        after_json TEXT,
-                        reversible INTEGER NOT NULL,
-                        undo_status TEXT NOT NULL DEFAULT 'not_requested',
-                        undo_operation_id TEXT,
-                        error_summary TEXT,
-                        result_json TEXT,
-                        parent_operation_id TEXT,
-                        upstream_action_started INTEGER NOT NULL DEFAULT 0,
-                        idempotency_key TEXT
-                    );
-                    CREATE INDEX IF NOT EXISTS operations_query_idx
-                        ON operations(user_id, created_at DESC);
-
-                    CREATE TABLE IF NOT EXISTS interaction_notes (
-                        note_id TEXT PRIMARY KEY,
-                        user_id TEXT NOT NULL,
-                        playlist_id INTEGER NOT NULL,
-                        song_id INTEGER,
-                        author TEXT NOT NULL,
-                        content TEXT NOT NULL,
-                        visibility TEXT NOT NULL,
-                        created_at TEXT NOT NULL,
-                        updated_at TEXT NOT NULL,
-                        version INTEGER NOT NULL,
-                        deleted_at TEXT
-                    );
-                    CREATE INDEX IF NOT EXISTS notes_query_idx
-                        ON interaction_notes(user_id, playlist_id, song_id, author, created_at);
-
-                    CREATE TABLE IF NOT EXISTS netease_session (
-                        singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1),
-                        cookie TEXT NOT NULL,
-                        csrf TEXT NOT NULL,
-                        status TEXT NOT NULL,
-                        source TEXT NOT NULL,
-                        updated_at TEXT NOT NULL,
-                        last_verified_at TEXT,
-                        user_id TEXT
-                    );
-                    """
-                )
-                operation_columns = {
-                    str(row[1]) for row in connection.execute("PRAGMA table_info(operations)")
-                }
-                if "upstream_action_started" not in operation_columns:
-                    connection.execute(
-                        "ALTER TABLE operations ADD COLUMN upstream_action_started "
-                        "INTEGER NOT NULL DEFAULT 0"
-                    )
-                    # Older schemas could not distinguish a crash before or after a
-                    # mutating request. Treat their unfinished operations as having
-                    # crossed the boundary so cleanup conservatively reports unknown.
-                    connection.execute(
-                        "UPDATE operations SET upstream_action_started=1 "
-                        "WHERE status='started'"
-                    )
-                if "idempotency_key" not in operation_columns:
-                    connection.execute(
-                        "ALTER TABLE operations ADD COLUMN idempotency_key TEXT"
-                    )
-                connection.execute(
-                    "CREATE UNIQUE INDEX IF NOT EXISTS operations_idempotency_idx "
-                    "ON operations(user_id, operation, idempotency_key) "
-                    "WHERE idempotency_key IS NOT NULL"
-                )
+                self.initialize_schema(connection)
                 try:
                     os.chmod(self.path, 0o600)
                 except OSError:
                     pass
             self._initialized = True
+
+    @staticmethod
+    def initialize_schema(connection: sqlite3.Connection) -> None:
+        """Initialize the application schema on an existing connection."""
+        connection.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS previews (
+                token_hash TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                operation TEXT NOT NULL,
+                arguments_json TEXT NOT NULL,
+                sanitized_arguments_json TEXT NOT NULL,
+                target_json TEXT,
+                before_json TEXT,
+                expected_after_json TEXT,
+                state_hash TEXT NOT NULL,
+                risk_level TEXT NOT NULL,
+                reversible INTEGER NOT NULL,
+                artifact BLOB,
+                artifact_meta_json TEXT,
+                created_at TEXT NOT NULL,
+                expires_at REAL NOT NULL,
+                status TEXT NOT NULL,
+                operation_id TEXT,
+                result_json TEXT
+            );
+            CREATE INDEX IF NOT EXISTS previews_expiry_idx
+                ON previews(expires_at, status);
+
+            CREATE TABLE IF NOT EXISTS operations (
+                operation_id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                operation TEXT NOT NULL,
+                sanitized_arguments_json TEXT NOT NULL,
+                target_json TEXT,
+                created_at TEXT NOT NULL,
+                completed_at TEXT,
+                status TEXT NOT NULL,
+                before_json TEXT,
+                after_json TEXT,
+                reversible INTEGER NOT NULL,
+                undo_status TEXT NOT NULL DEFAULT 'not_requested',
+                undo_operation_id TEXT,
+                error_summary TEXT,
+                result_json TEXT,
+                parent_operation_id TEXT,
+                upstream_action_started INTEGER NOT NULL DEFAULT 0,
+                idempotency_key TEXT
+            );
+            CREATE INDEX IF NOT EXISTS operations_query_idx
+                ON operations(user_id, created_at DESC);
+
+            CREATE TABLE IF NOT EXISTS interaction_notes (
+                note_id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                playlist_id INTEGER NOT NULL,
+                song_id INTEGER,
+                author TEXT NOT NULL,
+                content TEXT NOT NULL,
+                visibility TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                version INTEGER NOT NULL,
+                deleted_at TEXT
+            );
+            CREATE INDEX IF NOT EXISTS notes_query_idx
+                ON interaction_notes(user_id, playlist_id, song_id, author, created_at);
+
+            CREATE TABLE IF NOT EXISTS netease_session (
+                singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1),
+                cookie TEXT NOT NULL,
+                csrf TEXT NOT NULL,
+                status TEXT NOT NULL,
+                source TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                last_verified_at TEXT,
+                user_id TEXT
+            );
+            """
+        )
+        operation_columns = {
+            str(row[1]) for row in connection.execute("PRAGMA table_info(operations)")
+        }
+        if "upstream_action_started" not in operation_columns:
+            connection.execute(
+                "ALTER TABLE operations ADD COLUMN upstream_action_started "
+                "INTEGER NOT NULL DEFAULT 0"
+            )
+            # Older schemas could not distinguish a crash before or after a
+            # mutating request. Treat their unfinished operations as having
+            # crossed the boundary so cleanup conservatively reports unknown.
+            connection.execute(
+                "UPDATE operations SET upstream_action_started=1 "
+                "WHERE status='started'"
+            )
+        if "idempotency_key" not in operation_columns:
+            connection.execute(
+                "ALTER TABLE operations ADD COLUMN idempotency_key TEXT"
+            )
+        connection.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS operations_idempotency_idx "
+            "ON operations(user_id, operation, idempotency_key) "
+            "WHERE idempotency_key IS NOT NULL"
+        )
 
     def load_netease_session(self) -> dict[str, Any] | None:
         self.initialize()
